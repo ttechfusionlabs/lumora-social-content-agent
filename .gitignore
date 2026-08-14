@@ -1,0 +1,10 @@
+# Original / working workflow exports (may contain credential IDs, real sheet IDs, etc.)
+workflow/Original/
+
+# Local n8n exports and backups
+*.n8n-backup
+.env
+
+# OS / editor junk
+.DS_Store
+Thumbs.db

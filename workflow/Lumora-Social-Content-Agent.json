@@ -1,0 +1,498 @@
+{
+  "name": "Lumora-Social-Content-Agent",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        64
+      ],
+      "id": "2a9f89a7-ce8e-4a15-ac19-3afbea6af6e2",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "Lumora-Content-Calendar",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEET_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Content",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEET_ID/edit#gid=0"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "Status",
+              "lookupValue": "Pending"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        224,
+        64
+      ],
+      "id": "42fd6488-2629-4d79-89e0-070ee4fcd767",
+      "name": "Read Pending Content Rows",
+      "retryOnFail": true,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        448,
+        64
+      ],
+      "id": "4fbe528f-c32b-4851-930b-a1a5f851498f",
+      "name": "Loop - Process Each Topic",
+      "retryOnFail": true,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Given the following content topic, generate a JSON object with EXACTLY this structure:\n\n{\n  \"caption\": \"an engaging Instagram caption, 2-3 sentences, warm and skincare-expert tone\",\n  \"hashtags\": \"5-7 relevant hashtags separated by spaces, e.g. #skincare #glowup\",\n  \"image_prompt\": \"a detailed, vivid image generation prompt describing a professional product photo or lifestyle skincare scene related to the topic\"\n}\n\nTopic: {{ $json.Topic }}\n\nReturn ONLY the raw JSON object.",
+        "messages": {
+          "messageValues": [
+            {
+              "message": "You are a social media content creator for Lumora Skincare, a D2C skincare brand. You always return valid JSON only, with no markdown formatting, no code fences, and no explanation text."
+            }
+          ]
+        },
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        672,
+        -64
+      ],
+      "id": "48938c81-ebe6-44a8-b443-b1c5a26afb97",
+      "name": "Generate Caption & Image Prompt (Basic LLM)",
+      "retryOnFail": true
+    },
+    {
+      "parameters": {
+        "model": "llama-3.3-70b-versatile",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        752,
+        160
+      ],
+      "id": "4d91433e-8824-4dfb-b836-c5b161adb990",
+      "name": "Groq Chat Model",
+      "credentials": {
+        "groqApi": {
+          "id": "YOUR_GROQ_CREDENTIAL_ID",
+          "name": "Groq account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "let rawText = $json.text || $json.output || $json.content;\n\nif (!rawText) {\n  throw new Error(\"No LLM output text found\");\n}\n\nrawText = rawText.trim().replace(/^```json\\s*/i, '').replace(/^```\\s*/i, '').replace(/```\\s*$/i, '').trim();\n\nlet parsed;\ntry {\n  parsed = JSON.parse(rawText);\n} catch (e) {\n  throw new Error(\"Failed to parse LLM JSON output: \" + e.message);\n}\n\nif (!parsed.caption || !parsed.hashtags || !parsed.image_prompt) {\n  throw new Error(\"LLM output missing required fields\");\n}\n\nreturn {\n  json: {\n    ID: $json.ID,\n    Topic: $json.Topic,\n    caption: parsed.caption,\n    hashtags: parsed.hashtags,\n    image_prompt: parsed.image_prompt\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1248,
+        64
+      ],
+      "id": "ea0d1fdb-d331-4344-90d4-b9b14054ad03",
+      "name": "Parse & Validate LLM Output"
+    },
+    {
+      "parameters": {
+        "url": "=https://image.pollinations.ai/prompt/{{ encodeURIComponent($json.image_prompt) }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        1472,
+        64
+      ],
+      "id": "6caee062-f38d-4efb-8c1a-99efd8c168db",
+      "name": "Generate Image - Pollinations",
+      "retryOnFail": true,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "Lumora-Content-Calendar",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEET_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Content",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEET_ID/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "ID": "={{ $json.ID }}",
+            "Status": "Posted",
+            "Caption": "={{ $json.Caption }}",
+            "Hashtags": "={{ $json.Hashtags }}",
+            "ImagePrompt": "={{ $json.ImagePrompt }}",
+            "ImageURL": "={{ 'https://image.pollinations.ai/prompt/' + encodeURIComponent($json.ImagePrompt) }}",
+            "PostedAt": "={{ $now.setZone('Asia/Dhaka').toFormat('dd/MM/yyyy hh:mm a') }}"
+          },
+          "matchingColumns": [
+            "ID"
+          ],
+          "schema": [
+            {
+              "id": "ID",
+              "displayName": "ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Topic",
+              "displayName": "Topic",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Caption",
+              "displayName": "Caption",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Hashtags",
+              "displayName": "Hashtags",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ImagePrompt",
+              "displayName": "ImagePrompt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ImageURL",
+              "displayName": "ImageURL",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "PostID",
+              "displayName": "PostID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "PostedAt",
+              "displayName": "PostedAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1920,
+        64
+      ],
+      "id": "5377c3f2-3e2d-4a46-9300-6c14566eb614",
+      "name": "Update Content Row - Posted",
+      "retryOnFail": true,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "2575ed41-31f3-47db-8a26-8e8b37a8cbd0",
+              "name": "ID",
+              "value": "={{ $('Parse & Validate LLM Output').item.json.ID }}",
+              "type": "string"
+            },
+            {
+              "id": "662e9526-baab-4c05-8730-b190f91b406d",
+              "name": "Status",
+              "value": "Posted",
+              "type": "string"
+            },
+            {
+              "id": "781a6d78-3a6c-4c7e-a6dc-8b56eca71c99",
+              "name": "Caption",
+              "value": "={{ $('Parse & Validate LLM Output').item.json.caption }}",
+              "type": "string"
+            },
+            {
+              "id": "c62d8e06-778e-48ca-9ce3-1fb404bc207a",
+              "name": "Hashtags",
+              "value": "={{ $('Parse & Validate LLM Output').item.json.hashtags }}",
+              "type": "string"
+            },
+            {
+              "id": "30e4fe94-db62-43d6-b85a-9c4bfe6481f5",
+              "name": "ImagePrompt",
+              "value": "={{ $('Parse & Validate LLM Output').item.json.image_prompt }}",
+              "type": "string"
+            },
+            {
+              "id": "6fcc40be-9e80-4070-b934-6fbc07e38a40",
+              "name": "ImageURL",
+              "value": "={{ 'https://image.pollinations.ai/prompt/' + encodeURIComponent($('Parse & Validate LLM Output').item.json.image_prompt) }}",
+              "type": "string"
+            },
+            {
+              "id": "1e992e8d-b6cf-40b3-976b-1bad671d3909",
+              "name": "PostedAt",
+              "value": "={{ $now.setZone('Asia/Dhaka').toFormat('dd/MM/yyyy hh:mm a') }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1696,
+        64
+      ],
+      "id": "8302d9b3-a41c-433e-a004-a6d7971cfc0f",
+      "name": "Prepare Sheet Update Data"
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineByPosition",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        1024,
+        64
+      ],
+      "id": "0cc2f215-1af5-422e-ab97-aa997f55b564",
+      "name": "Merge → Parse & Validate LLM Output",
+      "retryOnFail": true,
+      "waitBetweenTries": 2000
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Read Pending Content Rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Pending Content Rows": {
+      "main": [
+        [
+          {
+            "node": "Loop - Process Each Topic",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop - Process Each Topic": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Generate Caption & Image Prompt (Basic LLM)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Merge → Parse & Validate LLM Output",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Generate Caption & Image Prompt (Basic LLM)": {
+      "main": [
+        [
+          {
+            "node": "Merge → Parse & Validate LLM Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Generate Caption & Image Prompt (Basic LLM)",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse & Validate LLM Output": {
+      "main": [
+        [
+          {
+            "node": "Generate Image - Pollinations",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Image - Pollinations": {
+      "main": [
+        [
+          {
+            "node": "Prepare Sheet Update Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Sheet Update Data": {
+      "main": [
+        [
+          {
+            "node": "Update Content Row - Posted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge → Parse & Validate LLM Output": {
+      "main": [
+        [
+          {
+            "node": "Parse & Validate LLM Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "YOUR_ERROR_HANDLER_WORKFLOW_ID",
+    "timezone": "Asia/Dhaka",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}
